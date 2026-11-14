@@ -8,7 +8,6 @@ Hệ thống Backend quản lý rạp chiếu phim, đặt vé xem phim online, 
 - **Java**: JDK 17 (khuyên dùng Eclipse Adoptium JDK 17 hoặc OpenJDK 17)
 - **Cơ sở dữ liệu**: MySQL 8.0+
 - **Maven**: Đã tích hợp sẵn Maven Wrapper (`mvnw` / `mvnw.cmd`)
-
 ---
 
 ## 🗄️ Cấu hình Cơ sở dữ liệu (MySQL)
