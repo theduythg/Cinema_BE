@@ -37,6 +37,14 @@ public class Bill extends UserDateAudit {
     @Column(name = "payment_ref", unique = true)
     private String paymentRef;
 
+    public String getPaymentMethod() {
+        if (paymentRef == null) return null;
+        if (paymentRef.startsWith("CASH:")) return "Tiền mặt tại quầy";
+        if (paymentRef.startsWith("ZLP:")) return "ZaloPay Sandbox";
+        if (paymentRef.startsWith("VNP:")) return "VNPay";
+        return null;
+    }
+
     @Column(name = "booking_code", unique = true)
     private String bookingCode;
 

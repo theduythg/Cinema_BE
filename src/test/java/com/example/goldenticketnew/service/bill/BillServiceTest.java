@@ -10,12 +10,14 @@ import com.example.goldenticketnew.exception.InternalException;
 import com.example.goldenticketnew.model.*;
 import com.example.goldenticketnew.repository.*;
 import com.example.goldenticketnew.service.pricing.PriceCalculationService;
+import com.example.goldenticketnew.service.seat.SeatRealtimeManager;
 import com.uber.cadence.client.WorkflowClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
@@ -38,6 +40,9 @@ public class BillServiceTest {
     private IScheduleRepository scheduleRepository;
 
     @Mock
+    private com.example.goldenticketnew.repository.CheckoutPaymentRepository checkoutPayments;
+
+    @Mock
     private TicketRepository ticketRepository;
 
     @Mock
@@ -57,6 +62,9 @@ public class BillServiceTest {
 
     @Mock
     private PriceCalculationService priceCalculationService;
+
+    @Spy
+    private SeatRealtimeManager seatLocks = new SeatRealtimeManager();
 
     @Mock
     private WorkflowClient workflowClient;
@@ -84,8 +92,11 @@ public class BillServiceTest {
         // Tạo dữ liệu mock
         mockSchedule = new Schedule();
         mockSchedule.setId(1);
+        Room room = new Room();
+        room.setId(1);
+        mockSchedule.setRoom(room);
         mockSchedule.setPrice(80000.0);
-        mockSchedule.setStartDate(LocalDate.of(2026, 12, 1));
+        mockSchedule.setStartDate(LocalDate.now().plusDays(1));
         mockSchedule.setStartTime(LocalTime.of(14, 30));
 
         mockUser = new User();
@@ -96,6 +107,7 @@ public class BillServiceTest {
         mockSeat = new Seat();
         mockSeat.setId(1);
         mockSeat.setName("A1");
+        mockSeat.setRoom(room);
         mockSeat.setSeatType(SeatType.NORMAL);
 
         savedBill = new Bill();
@@ -111,7 +123,7 @@ public class BillServiceTest {
     @Test
     void createNewBill_whenValidRequest_shouldReturnBillDto() {
         // Given
-        given(scheduleRepository.findById(1)).willReturn(Optional.of(mockSchedule));
+        given(scheduleRepository.lockForBooking(1)).willReturn(Optional.of(mockSchedule));
         given(userRepository.findById(1L)).willReturn(Optional.of(mockUser));
         given(ticketRepository.findTicketsBySchedule_IdAndSeat_Id(1, 1)).willReturn(new ArrayList<>());
         given(seatRepository.findFirstById(1)).willReturn(mockSeat);
@@ -130,7 +142,7 @@ public class BillServiceTest {
     @Test
     void createNewBill_whenScheduleNotFound_shouldThrowException() {
         // Given
-        given(scheduleRepository.findById(1)).willReturn(Optional.empty());
+        given(scheduleRepository.lockForBooking(1)).willReturn(Optional.empty());
 
         // When & Then
         assertThatThrownBy(() -> billService.createNewBill(validBookingRequest))
@@ -140,7 +152,7 @@ public class BillServiceTest {
     @Test
     void createNewBill_whenUserNotFound_shouldThrowException() {
         // Given
-        given(scheduleRepository.findById(1)).willReturn(Optional.of(mockSchedule));
+        given(scheduleRepository.lockForBooking(1)).willReturn(Optional.of(mockSchedule));
         given(userRepository.findById(1L)).willReturn(Optional.empty());
 
         // When & Then
@@ -152,7 +164,7 @@ public class BillServiceTest {
     void createNewBill_whenSeatListEmpty_shouldThrowException() {
         // Given
         validBookingRequest.setListSeatIds(new ArrayList<>());
-        given(scheduleRepository.findById(1)).willReturn(Optional.of(mockSchedule));
+        given(scheduleRepository.lockForBooking(1)).willReturn(Optional.of(mockSchedule));
         given(userRepository.findById(1L)).willReturn(Optional.of(mockUser));
 
         // When & Then
@@ -168,7 +180,7 @@ public class BillServiceTest {
         existingBill.setStatus(BillStatus.SUCCESS);
         existingTicket.setBill(existingBill);
 
-        given(scheduleRepository.findById(1)).willReturn(Optional.of(mockSchedule));
+        given(scheduleRepository.lockForBooking(1)).willReturn(Optional.of(mockSchedule));
         given(userRepository.findById(1L)).willReturn(Optional.of(mockUser));
         given(ticketRepository.findTicketsBySchedule_IdAndSeat_Id(1, 1))
                 .willReturn(Arrays.asList(existingTicket));
@@ -181,7 +193,7 @@ public class BillServiceTest {
     @Test
     void createNewBill_whenSeatNotFoundInDB_shouldThrowException() {
         // Given
-        given(scheduleRepository.findById(1)).willReturn(Optional.of(mockSchedule));
+        given(scheduleRepository.lockForBooking(1)).willReturn(Optional.of(mockSchedule));
         given(userRepository.findById(1L)).willReturn(Optional.of(mockUser));
         given(ticketRepository.findTicketsBySchedule_IdAndSeat_Id(1, 1)).willReturn(new ArrayList<>());
         given(seatRepository.findFirstById(1)).willReturn(null); // Ghế không tồn tại trong DB
@@ -198,8 +210,10 @@ public class BillServiceTest {
 
         Seat seat2 = new Seat(); seat2.setId(2); seat2.setName("A2"); seat2.setSeatType(SeatType.NORMAL);
         Seat seat3 = new Seat(); seat3.setId(3); seat3.setName("A3"); seat3.setSeatType(SeatType.VIP);
+        seat2.setRoom(mockSchedule.getRoom());
+        seat3.setRoom(mockSchedule.getRoom());
 
-        given(scheduleRepository.findById(1)).willReturn(Optional.of(mockSchedule));
+        given(scheduleRepository.lockForBooking(1)).willReturn(Optional.of(mockSchedule));
         given(userRepository.findById(1L)).willReturn(Optional.of(mockUser));
         given(ticketRepository.findTicketsBySchedule_IdAndSeat_Id(anyInt(), anyInt())).willReturn(new ArrayList<>());
         given(seatRepository.findFirstById(1)).willReturn(mockSeat);
@@ -230,7 +244,7 @@ public class BillServiceTest {
         foodItem.setName("Combo Bắp Nước");
         foodItem.setPrice(45000.0);
 
-        given(scheduleRepository.findById(1)).willReturn(Optional.of(mockSchedule));
+        given(scheduleRepository.lockForBooking(1)).willReturn(Optional.of(mockSchedule));
         given(userRepository.findById(1L)).willReturn(Optional.of(mockUser));
         given(ticketRepository.findTicketsBySchedule_IdAndSeat_Id(1, 1)).willReturn(new ArrayList<>());
         given(seatRepository.findFirstById(1)).willReturn(mockSeat);

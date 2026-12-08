@@ -1,7 +1,6 @@
 package com.example.goldenticketnew.controller;
 
 import com.example.goldenticketnew.config.VNPayConfig;
-import com.example.goldenticketnew.enums.BillStatus;
 import com.example.goldenticketnew.enums.ResponseCode;
 import com.example.goldenticketnew.exception.InternalException;
 import com.example.goldenticketnew.model.Bill;
@@ -12,17 +11,17 @@ import com.example.goldenticketnew.repository.IBillRepository;
 import com.example.goldenticketnew.repository.IFoodItemRepository;
 import com.example.goldenticketnew.repository.IScheduleRepository;
 import com.example.goldenticketnew.repository.ISeatRepository;
-import com.example.goldenticketnew.repository.TicketRepository;
 import com.example.goldenticketnew.security.CurrentUser;
 import com.example.goldenticketnew.security.UserPrincipal;
 import com.example.goldenticketnew.service.payment.VnPayService;
 import com.example.goldenticketnew.service.pricing.PriceCalculationService;
-import com.example.goldenticketnew.service.seat.SeatRealtimeManager;
+import com.example.goldenticketnew.service.seat.ISeatService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URLEncoder;
@@ -44,8 +43,7 @@ public class PaymentController {
     private final IFoodItemRepository foodItemRepository;
     private final PriceCalculationService priceCalculationService;
     private final VnPayService vnPayService;
-    private final TicketRepository ticketRepository;
-    private final SeatRealtimeManager seatRealtimeManager;
+    private final ISeatService seatService;
 
     // Ghế được giữ cho khách suốt thời gian thanh toán: link VNPay sống 15 phút + dự phòng
     private static final int PAYMENT_HOLD_MINUTES = 20;
@@ -70,6 +68,7 @@ public class PaymentController {
             "listSeatIds + foods giống hệt logic tạo hóa đơn, để tránh bị sửa amount khi gửi request."
     )
     @GetMapping("/create_payment")
+    @Transactional
     public Map<String, String> createPayment(
             @CurrentUser UserPrincipal currentUser,
             @RequestParam String bookingInfo,
@@ -100,24 +99,13 @@ public class PaymentController {
             if (scheduleId == null || listSeatIds == null || listSeatIds.isEmpty()) {
                 throw new InternalException(ResponseCode.COMMON_ERROR);
             }
-            Schedule schedule = scheduleRepository.findById(scheduleId)
+            Schedule schedule = scheduleRepository.lockForBooking(scheduleId)
                     .orElseThrow(() -> new InternalException(ResponseCode.SCHEDULE_NOT_FOUND));
             if (schedule.hasStartedAt(LocalDateTime.now())) {
                 throw new InternalException(ResponseCode.SCHEDULE_ALREADY_STARTED);
             }
             if (listSeatIds.size() > MAX_SEATS_PER_BOOKING) {
                 throw new InternalException(ResponseCode.BOOKING_SEAT_LIMIT);
-            }
-            // Chỉ cho thanh toán khi ghế còn trống: chưa ai mua và không bị người khác giữ.
-            // Trước đây không kiểm tra -> khách có thể trả tiền xong mới biết ghế đã bán (mất tiền, không có vé).
-            Integer holderId = Math.toIntExact(currentUser.getId());
-            for (Integer seatId : listSeatIds) {
-                boolean sold = ticketRepository.findTicketsBySchedule_IdAndSeat_Id(scheduleId, seatId).stream()
-                        .anyMatch(t -> t.getBill() != null && t.getBill().getStatus() == BillStatus.SUCCESS);
-                Integer holding = seatRealtimeManager.getHoldingUserId(scheduleId, seatId);
-                if (sold || (!isStaffOrAdmin && holding != null && !holding.equals(holderId))) {
-                    throw new InternalException(ResponseCode.BOOKING_SEAT_EXIST);
-                }
             }
             double total = 0;
             for (Integer seatId : listSeatIds) {
@@ -137,10 +125,9 @@ public class PaymentController {
                 }
             }
             amount = Math.round(total);
-            // Giữ ghế cho khách suốt thời gian thanh toán (trước đây chỉ 5 phút trong khi link VNPay sống
-            // 15 phút -> ghế có thể bị người khác lấy trong lúc khách đang trả tiền)
-            for (Integer seatId : listSeatIds) {
-                seatRealtimeManager.holdSeat(scheduleId, seatId, holderId, null, PAYMENT_HOLD_MINUTES);
+            if (!seatService.holdSeats(scheduleId, listSeatIds, Math.toIntExact(currentUser.getId()),
+                    null, PAYMENT_HOLD_MINUTES, false).isEmpty()) {
+                throw new InternalException(ResponseCode.BOOKING_SEAT_EXIST);
             }
         }
 

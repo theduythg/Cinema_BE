@@ -5,6 +5,7 @@ import com.example.goldenticketnew.model.Bill;
 import com.example.goldenticketnew.model.BillFood;
 import com.example.goldenticketnew.model.Ticket;
 import com.example.goldenticketnew.payload.UserProfile;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -18,11 +19,13 @@ import java.util.stream.Collectors;
 public class BillDetailDto {
     private int id;
     private LocalDateTime createdTime;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private UserProfile user;
     private BillStatus status;
     private Double price;
     private Integer amountTicket;
     private String bookingCode;
+    private String paymentMethod;
     private Boolean isCheckedIn;
     private LocalDateTime checkInTime;
     private String qrCode;
@@ -44,6 +47,7 @@ public class BillDetailDto {
         this.price = bill.getPrice();
         this.amountTicket = tickets != null ? tickets.size() : 0;
         this.bookingCode = bill.getBookingCode();
+        this.paymentMethod = bill.getPaymentMethod();
         this.isCheckedIn = bill.getIsCheckedIn() != null ? bill.getIsCheckedIn() : false;
         this.checkInTime = bill.getCheckInTime();
         this.qrCode = bill.getQrCode();

@@ -46,43 +46,44 @@ public class SeatRealtimeManager {
     // sessionId -> (scheduleId, userId)
     private final ConcurrentHashMap<String, Map.Entry<Integer, Integer>> sessionUserMap = new ConcurrentHashMap<>();
 
-    // userId -> scheduleId
-    private final ConcurrentHashMap<Integer, Integer> userScheduleMap = new ConcurrentHashMap<>();
-
     public synchronized void registerSession(String sessionId, Integer scheduleId, Integer userId) {
         if (sessionId != null && scheduleId != null && userId != null) {
             sessionUserMap.put(sessionId, new AbstractMap.SimpleEntry<>(scheduleId, userId));
-            userScheduleMap.put(userId, scheduleId);
         }
     }
 
-    public synchronized boolean holdSeat(Integer scheduleId, Integer seatId, Integer userId, String sessionId) {
-        return holdSeat(scheduleId, seatId, userId, sessionId, 5);
-    }
-
-    public synchronized boolean holdSeat(Integer scheduleId, Integer seatId, Integer userId, String sessionId, int minutes) {
-        if (scheduleId == null || seatId == null || userId == null) return false;
-
-        scheduleLocks.putIfAbsent(scheduleId, new ConcurrentHashMap<>());
-        ConcurrentHashMap<Integer, LockInfo> locks = scheduleLocks.get(scheduleId);
-
-        LockInfo current = locks.get(seatId);
-        if (current != null && !current.isExpired() && !current.getUserId().equals(userId)) {
-            // Ghế đang bị user khác giữ và chưa hết hạn
-            return false;
+    public synchronized Set<Integer> holdSeats(Integer scheduleId, Collection<Integer> seatIds,
+                                               Integer userId, String sessionId, int minutes,
+                                               boolean replaceSelection) {
+        ConcurrentHashMap<Integer, LockInfo> locks = scheduleLocks.computeIfAbsent(scheduleId,
+                ignored -> new ConcurrentHashMap<>());
+        Set<Integer> conflicts = new HashSet<>();
+        for (Integer seatId : seatIds) {
+            LockInfo current = locks.get(seatId);
+            if (current != null && !current.isExpired() && !current.getUserId().equals(userId)) {
+                conflicts.add(seatId);
+            }
+        }
+        if (!conflicts.isEmpty()) {
+            return conflicts;
         }
 
-        // Khóa ghế cho user này (mặc định 5 phút khi chọn ghế, dài hơn khi đang thanh toán)
-        locks.put(seatId, new LockInfo(userId, sessionId, minutes));
-        userScheduleMap.put(userId, scheduleId);
-        if (sessionId != null) {
-            sessionUserMap.put(sessionId, new AbstractMap.SimpleEntry<>(scheduleId, userId));
+        // Chỉ thay lựa chọn cũ sau khi kiểm tra được toàn bộ nhóm ghế mới.
+        if (replaceSelection) {
+            locks.entrySet().removeIf(entry -> entry.getValue().getUserId().equals(userId)
+                    && !seatIds.contains(entry.getKey()));
         }
-        return true;
-    }
 
-    public synchronized boolean holdSeat(Integer scheduleId, Integer seatId, Integer userId) {
-        return holdSeat(scheduleId, seatId, userId, null);
+        for (Integer seatId : seatIds) {
+            LockInfo current = locks.get(seatId);
+            // Giữ thời hạn thanh toán nếu sự kiện chọn ghế qua WebSocket đến trễ.
+            if (sessionId != null && current != null && !current.isExpired() && current.getSessionId() == null) {
+                continue;
+            }
+            locks.put(seatId, new LockInfo(userId, sessionId, minutes));
+        }
+        registerSession(sessionId, scheduleId, userId);
+        return Collections.emptySet();
     }
 
     public synchronized void releaseSeat(Integer scheduleId, Integer seatId, Integer userId) {
@@ -112,18 +113,20 @@ public class SeatRealtimeManager {
         Integer targetUserId = mapping != null ? mapping.getValue() : null;
         Set<Integer> releasedSeatIds = new HashSet<>();
 
-        // Quét dọn dẹp các lock khớp với sessionId hoặc targetUserId hoặc đã quá hạn
+        // Quét dọn dẹp các lock khớp với sessionId hoặc đã quá hạn
         for (Map.Entry<Integer, ConcurrentHashMap<Integer, LockInfo>> schedEntry : scheduleLocks.entrySet()) {
-            Integer schedId = schedEntry.getKey();
             ConcurrentHashMap<Integer, LockInfo> locks = schedEntry.getValue();
             if (locks != null) {
                 locks.entrySet().removeIf(entry -> {
                     LockInfo info = entry.getValue();
+                    // Chỉ nhả ghế do chính phiên WebSocket này giữ (hoặc đã hết hạn). Không nhả theo userId:
+                    // ghế giữ để thanh toán (hold-seats / create_payment, sessionId = null) phải còn nguyên khi
+                    // trang chọn ghế đóng kết nối lúc chuyển sang bước thanh toán, và đóng một tab không được
+                    // nhả ghế đang chọn ở tab khác của cùng user.
                     boolean matchSession = sessionId.equals(info.getSessionId());
-                    boolean matchUser = targetUserId != null && targetUserId.equals(info.getUserId()) && (targetScheduleId == null || targetScheduleId.equals(schedId));
                     boolean isExpired = info.isExpired();
 
-                    if (matchSession || matchUser || isExpired) {
+                    if (matchSession || isExpired) {
                         releasedSeatIds.add(entry.getKey());
                         return true;
                     }
@@ -135,7 +138,7 @@ public class SeatRealtimeManager {
         return new SessionDisconnectResult(targetScheduleId, targetUserId, releasedSeatIds);
     }
 
-    public List<Integer> getHoldingSeatIds(Integer scheduleId) {
+    public synchronized List<Integer> getHoldingSeatIds(Integer scheduleId) {
         if (scheduleId == null) return Collections.emptyList();
         ConcurrentHashMap<Integer, LockInfo> locks = scheduleLocks.get(scheduleId);
         if (locks == null) return Collections.emptyList();
@@ -146,7 +149,7 @@ public class SeatRealtimeManager {
         return new ArrayList<>(locks.keySet());
     }
 
-    public Integer getHoldingUserId(Integer scheduleId, Integer seatId) {
+    public synchronized Integer getHoldingUserId(Integer scheduleId, Integer seatId) {
         if (scheduleId == null || seatId == null) return null;
         ConcurrentHashMap<Integer, LockInfo> locks = scheduleLocks.get(scheduleId);
         if (locks == null) return null;

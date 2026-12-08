@@ -14,6 +14,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.api.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -35,8 +36,9 @@ public class BillController {
         description = "- Quét mã QR hoặc nhập mã đặt vé để kiểm tra tính hợp lệ trước khi in vé"
     )
     @GetMapping("/check-ticket")
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     public ResponseEntity<CheckTicketResponseDto> checkTicket(@RequestParam String code) {
-        return ResponseEntity.ok(billService.checkTicket(code));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(billService.checkTicket(code));
     }
 
     @Operation(
@@ -46,7 +48,14 @@ public class BillController {
     @PostMapping("/check-in")
     @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     public ResponseEntity<BillDetailDto> confirmCheckIn(@RequestParam Integer billId) {
-        return ResponseEntity.ok(billService.confirmCheckIn(billId));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(billService.confirmCheckIn(billId));
+    }
+
+    @PostMapping("/counter-cash")
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
+    public ResponseEntity<BillDto> sellCounterCash(@CurrentUser UserPrincipal operator,
+                                                  @Valid @RequestBody CounterCashRequest request) {
+        return ResponseEntity.ok(billService.sellCounterCash(operator.getId(), request));
     }
 
     @Operation(
@@ -106,7 +115,7 @@ public class BillController {
     )
     @GetMapping("/getBillSuccess")
     @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
-    public ResponseEntity<List<TransactionReportSuccess>> getBillDashBoard(@Valid @Parameter String dateTime) {
+    public ResponseEntity<List<TransactionReportSuccess>> getBillDashBoard(@RequestParam(name = "dateTime", required = false) String dateTime) {
         return new ResponseEntity<>(billService.getTranS(dateTime), HttpStatus.OK);
     }
 

@@ -12,18 +12,25 @@ import com.example.goldenticketnew.repository.*;
 import com.example.goldenticketnew.utils.ValueComparator;
 import com.example.goldenticketnew.service.payment.VnPayService;
 import com.example.goldenticketnew.service.pricing.PriceCalculationService;
+import com.example.goldenticketnew.service.seat.SeatRealtimeManager;
 import com.example.goldenticketnew.workflow.interfaces.IBookingTicketWorkflow;
 import com.uber.cadence.client.WorkflowClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+
+import com.example.goldenticketnew.payload.dashboard.ReportMonth;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -40,6 +47,8 @@ public class BillService implements IBillService {
     private final IBillFoodRepository billFoodRepository;
     private final PriceCalculationService priceCalculationService;
     private final VnPayService vnPayService;
+    private final CheckoutPaymentRepository checkoutPayments;
+    private final SeatRealtimeManager seatLocks;
 
     // Cadence là tuỳ chọn: các bean này chỉ tồn tại khi cadence.enabled=true. Inject bắt buộc qua
     // constructor khiến app không khởi động được khi tắt Cadence, dù đặt vé không cần workflow.
@@ -55,8 +64,60 @@ public class BillService implements IBillService {
     @Override
     @Transactional
     public BillDto createNewBill(BookingRequestDto bookingRequestDTO) {
-        Schedule schedule = scheduleRepository.findById(bookingRequestDTO.getScheduleId())
+        return persistBill(bookingRequestDTO, null, null, null);
+    }
+
+    @Override
+    @Transactional
+    public BillDto createPaidBill(BookingRequestDto bookingRequestDTO, long amount, String paymentRef, String checkoutId) {
+        return persistBill(bookingRequestDTO, amount, paymentRef, checkoutId);
+    }
+
+    @Override
+    @Transactional
+    public BillDto sellCounterCash(long operatorId, CounterCashRequest request) {
+        Schedule schedule = lockSchedule(request.scheduleId());
+        String username = Objects.toString(request.customerUsername(), "").trim();
+        long customerId = username.isEmpty() ? operatorId : userRepository.findByUsername(username)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản khách hàng."))
+                .getId();
+        Set<Integer> seats = new HashSet<>(request.listSeatIds());
+        if (seats.size() != request.listSeatIds().size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Danh sách ghế không được trùng.");
+        }
+        String paymentRef = "CASH:" + operatorId + ":" + request.requestId();
+        Bill previous = billRepository.findByPaymentRef(paymentRef).orElse(null);
+        if (previous != null) {
+            List<Ticket> tickets = ticketRepository.findTicketsByBillId(previous.getId());
+            if (previous.getUser().getId() != customerId || Math.round(previous.getPrice()) != request.expectedAmount()
+                    || tickets.size() != seats.size() || tickets.stream().anyMatch(ticket ->
+                    ticket.getSchedule().getId() != schedule.getId() || !seats.contains(ticket.getSeat().getId()))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã xác nhận đã được dùng cho đơn khác.");
+            }
+            return new BillDto(previous);
+        }
+        if (schedule.hasStartedAt(LocalDateTime.now())) {
+            throw new InternalException(ResponseCode.SCHEDULE_ALREADY_STARTED);
+        }
+        BookingRequestDto booking = new BookingRequestDto();
+        booking.setUserId(customerId);
+        booking.setScheduleId(schedule.getId());
+        booking.setListSeatIds(request.listSeatIds());
+        return persistBill(booking, request.expectedAmount(), paymentRef, null, schedule, operatorId);
+    }
+
+    private Schedule lockSchedule(int scheduleId) {
+        return scheduleRepository.lockForBooking(scheduleId)
                 .orElseThrow(() -> new InternalException(ResponseCode.SCHEDULE_NOT_FOUND));
+    }
+
+    private BillDto persistBill(BookingRequestDto bookingRequestDTO, Long paidAmount, String paymentRef, String checkoutId) {
+        return persistBill(bookingRequestDTO, paidAmount, paymentRef, checkoutId,
+                lockSchedule(bookingRequestDTO.getScheduleId()), bookingRequestDTO.getUserId());
+    }
+
+    private BillDto persistBill(BookingRequestDto bookingRequestDTO, Long paidAmount, String paymentRef,
+                                String checkoutId, Schedule schedule, long holderId) {
         // Giữ ghế và tạo link thanh toán đã chặn đúng giờ chiếu. Ở bước này cho phép trễ tối đa
         // PAYMENT_GRACE_MINUTES vì với VNPay, hóa đơn chỉ được tạo SAU khi khách đã trả tiền
         // (link thanh toán sống 15 phút) - chặn cứng sẽ khiến khách mất tiền mà không có vé.
@@ -73,6 +134,19 @@ public class BillService implements IBillService {
             throw new InternalException(ResponseCode.BOOKING_SEAT_LIMIT);
         }
 
+        if (bookingRequestDTO.getListSeatIds().stream().anyMatch(Objects::isNull)
+                || new HashSet<>(bookingRequestDTO.getListSeatIds()).size() != bookingRequestDTO.getListSeatIds().size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn các ghế khác nhau.");
+        }
+
+        if (checkoutPayments.findReservations(schedule.getId(), bookingRequestDTO.getListSeatIds(), LocalDateTime.now())
+                .stream().anyMatch(reservation -> !reservation.getId().equals(checkoutId))) {
+            throw new InternalException(ResponseCode.BOOKING_SEAT_EXIST);
+        }
+        if (paymentRef != null && billRepository.existsByPaymentRef(paymentRef)) {
+            throw new InternalException(ResponseCode.PAYMENT_ALREADY_USED);
+        }
+
         final double[] total = {0};
         List<Seat> seats = new ArrayList<>();
         for (Integer seatId : bookingRequestDTO.getListSeatIds()) {
@@ -82,8 +156,11 @@ public class BillService implements IBillService {
                 throw new InternalException(ResponseCode.BOOKING_SEAT_EXIST);
             }
             Seat seat = seatRepository.findFirstById(seatId);
-            if (seat == null) {
+            if (seat == null || seat.getRoom().getId() != schedule.getRoom().getId()) {
                 throw new InternalException(ResponseCode.SEAT_NOT_FOUND);
+            }
+            if (checkoutId == null) {
+                requireAvailableHold(schedule.getId(), seatId, holderId);
             }
             seats.add(seat);
             double seatPrice = priceCalculationService.calculateSeatPrice(schedule, seat);
@@ -141,7 +218,13 @@ public class BillService implements IBillService {
 
         // Khách tự đặt: chỉ xuất vé khi có bằng chứng đã thanh toán. Ném lỗi ở đây sẽ rollback toàn bộ
         // bill/vé/bắp nước vừa tạo (cùng transaction của bookingHandler).
-        if (bookingRequestDTO.isPaymentRequired()) {
+        if (paidAmount != null) {
+            if (Math.round(total[0]) != paidAmount) {
+                throw new InternalException(ResponseCode.PAYMENT_INVALID);
+            }
+            createdBill.setPaymentRef(paymentRef);
+            billRepository.save(createdBill);
+        } else if (bookingRequestDTO.isPaymentRequired()) {
             createdBill.setPaymentRef(verifyPaidBooking(bookingRequestDTO, total[0]));
             billRepository.save(createdBill);
         }
@@ -196,12 +279,43 @@ public class BillService implements IBillService {
         billRepository.deleteById(bill.getId());
     }
 
+    private void requireAvailableHold(int scheduleId, int seatId, long userId) {
+        Integer holder = seatLocks.getHoldingUserId(scheduleId, seatId);
+        if (holder != null && holder.longValue() != userId) {
+            throw new InternalException(ResponseCode.BOOKING_SEAT_EXIST);
+        }
+    }
+
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillDto payBill(Integer id) {
-        Bill bill = billRepository.findById(id).orElseThrow(() -> new InternalException(ResponseCode.BILL_NOT_FOUND));
+        List<Integer> scheduleIds = ticketRepository.findScheduleIdsByBillId(id);
+        if (scheduleIds.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hóa đơn cần có vé thuộc cùng một suất chiếu.");
+        }
+
+        Schedule schedule = lockSchedule(scheduleIds.get(0));
+        Bill bill = billRepository.lockById(id).orElseThrow(() -> new InternalException(ResponseCode.BILL_NOT_FOUND));
+        if (bill.getStatus() == BillStatus.SUCCESS) {
+            return new BillDto(bill);
+        }
+        if (bill.getStatus() != BillStatus.WAITING_PAYMENT || schedule.hasStartedAt(LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Hóa đơn không còn chờ thanh toán.");
+        }
+
+        List<Integer> seatIds = ticketRepository.findTicketsByBillId(id).stream()
+                .map(ticket -> ticket.getSeat().getId()).toList();
+        if (seatIds.isEmpty() || new HashSet<>(seatIds).size() != seatIds.size()
+                || !checkoutPayments.findReservations(schedule.getId(), seatIds, LocalDateTime.now()).isEmpty()
+                || ticketRepository.findTicketsBySchedule_IdAndSeat_IdIn(schedule.getId(), seatIds).stream()
+                    .anyMatch(ticket -> ticket.getBill() != null && ticket.getBill().getStatus() == BillStatus.SUCCESS)) {
+            throw new InternalException(ResponseCode.BOOKING_SEAT_EXIST);
+        }
+        for (Integer seatId : seatIds) {
+            requireAvailableHold(schedule.getId(), seatId, bill.getUser().getId());
+        }
         bill.setStatus(BillStatus.SUCCESS);
-        bill = billRepository.save(bill);
-        return new BillDto(bill);
+        return new BillDto(billRepository.save(bill));
     }
 
     @Override
@@ -281,12 +395,11 @@ public class BillService implements IBillService {
 
     @Override
     public List<TransactionReportSuccess> getTranS(String dateTime) {
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-        LocalDate dateTimeMY = LocalDate.parse(dateTime, formatter);
+        YearMonth dateTimeMY = ReportMonth.parse(dateTime);
         List<TransactionReportSuccess> transactionReportSuccesses = new ArrayList<>();
         List<TranSuccess> tranSuccesses = billRepository.findAllByUserTransucess(dateTimeMY.getYear(), dateTimeMY.getMonthValue());
         for (TranSuccess tranSuccess : tranSuccesses) {
-            TransactionReportSuccess transactionReportSuccess = new TransactionReportSuccess(dateTime.substring(0, 7), tranSuccess.getUserId(), tranSuccess.getAmountTran(), tranSuccess.getPrecentAmount());
+            TransactionReportSuccess transactionReportSuccess = new TransactionReportSuccess(dateTimeMY.toString(), tranSuccess.getUserId(), tranSuccess.getAmountTran(), tranSuccess.getPrecentAmount());
             transactionReportSuccesses.add(transactionReportSuccess);
         }
         return transactionReportSuccesses.stream().sorted((t1, t2) -> Double.compare(t2.getPrecipitation(), t1.getPrecipitation())).collect(Collectors.toList());
@@ -360,22 +473,16 @@ public class BillService implements IBillService {
             return new CheckTicketResponseDto("NOT_FOUND", "Vui lòng nhập hoặc quét mã đặt vé / QR Code!", null);
         }
 
-        String searchCode = codeOrId.trim();
-        Bill bill = billRepository.findByBookingCode(searchCode).orElse(null);
-
-        if (bill == null) {
-            try {
-                int billId = Integer.parseInt(searchCode.replace("#", ""));
-                bill = billRepository.findById(billId).orElse(null);
-            } catch (Exception ignored) {
-            }
-        }
+        String searchCode = codeOrId.trim().toUpperCase(Locale.ROOT);
+        Bill bill = searchCode.matches("WC[0-9]{4}-[0-9]{6}")
+                ? billRepository.findByBookingCode(searchCode).orElse(null) : null;
 
         if (bill == null) {
             return new CheckTicketResponseDto("NOT_FOUND", "Mã đặt vé hoặc mã QR không tồn tại trong hệ thống!", null);
         }
 
         BillDetailDto detail = getBillDetail(bill.getId());
+        detail.setUser(null);
 
         if (bill.getStatus() == BillStatus.EXPIRATION) {
             return new CheckTicketResponseDto("EXPIRED_OR_CANCELLED", "Đơn đặt vé đã bị hủy hoặc hết hiệu lực theo quy định!", detail);
@@ -425,7 +532,7 @@ public class BillService implements IBillService {
     @Override
     @Transactional
     public BillDetailDto confirmCheckIn(Integer billId) {
-        Bill bill = billRepository.findById(billId)
+        Bill bill = billRepository.lockById(billId)
                 .orElseThrow(() -> new InternalException(ResponseCode.BILL_NOT_FOUND));
         // Trước đây xác nhận in vé không kiểm tra gì: in được vé chưa thanh toán, in nhiều lần, sai ngày
         if (bill.getStatus() != BillStatus.SUCCESS || Boolean.TRUE.equals(bill.getIsCheckedIn())
@@ -437,6 +544,8 @@ public class BillService implements IBillService {
         bill.setCheckInTime(LocalDateTime.now());
         billRepository.save(bill);
 
-        return getBillDetail(billId);
+        BillDetailDto detail = getBillDetail(billId);
+        detail.setUser(null);
+        return detail;
     }
 }
