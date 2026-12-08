@@ -1,5 +1,7 @@
-./*
-!./target/*.jar
-./target/*.jar.original
-!Dockerfile
-!.dockerignore
+*
+!pom.xml
+!src
+!src/main
+!src/main/**
+src/main/resources/application.properties
+**/.env*
