@@ -1,6 +1,7 @@
 package com.example.goldenticketnew.controller;
 
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.example.goldenticketnew.dtos.BranchDto;
 import com.example.goldenticketnew.payload.response.BranchResponse;
 import com.example.goldenticketnew.payload.response.PageResponse;
@@ -66,6 +67,7 @@ public class BranchController {
         summary = "Create Branch",
         description = "- Them moi chi nhanh rap"
     )
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/create")
     public ResponseEntity<ResponseBase<BranchResponse>> createBranch(@Valid @RequestBody BranchRequest request) {
         return new ResponseEntity<>(new ResponseBase<>(branchService.createBranch(request)), HttpStatus.CREATED);
@@ -75,6 +77,7 @@ public class BranchController {
         summary = "Update Branch",
         description = "- Cap nhat chi nhanh rap"
     )
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/update/{id}")
     public ResponseEntity<ResponseBase<BranchResponse>> updateBranch(@PathVariable Integer id, @Valid @RequestBody BranchRequest request) {
         return ResponseEntity.ok(new ResponseBase<>(branchService.updateBranch(id, request)));

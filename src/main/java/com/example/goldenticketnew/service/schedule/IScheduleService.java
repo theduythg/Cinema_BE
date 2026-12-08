@@ -2,6 +2,7 @@ package com.example.goldenticketnew.service.schedule;
 
 
 import com.example.goldenticketnew.dtos.ScheduleDto;
+import com.example.goldenticketnew.dtos.ShowtimeDto;
 import com.example.goldenticketnew.payload.response.PageResponse;
 import com.example.goldenticketnew.payload.resquest.GetAllScheduleChatBoxRequest;
 import com.example.goldenticketnew.payload.resquest.GetAllScheduleRequest;
@@ -15,6 +16,9 @@ public interface IScheduleService {
     List<ScheduleDto> getSchedules(GetAllScheduleRequest request);
     List<ScheduleDto> getSchedulesChatBox(GetAllScheduleChatBoxRequest request);
     PageResponse<ScheduleDto> getAllSchedule(GetAllScheduleRequest request);
+
+    List<ShowtimeDto> getShowtimes(LocalDate date, Integer movieId, Integer branchId);
+    List<LocalDate> getShowtimeDates(Integer movieId);
 
     ScheduleDto addNewSchedule(AddNewScheduleRequest request);
     ScheduleDto getScheduleById(Integer id);

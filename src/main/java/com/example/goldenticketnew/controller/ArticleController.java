@@ -1,5 +1,6 @@
 package com.example.goldenticketnew.controller;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.example.goldenticketnew.dtos.ArticleDto;
 import com.example.goldenticketnew.dtos.ArticleReportDto;
 import com.example.goldenticketnew.dtos.CategoryDto;
@@ -50,6 +51,7 @@ public class ArticleController {
         summary = "Thêm mới tin tức, sự kiện khuyến mãi của Staff",
         description = "- Thêm mới tin tức, sự kiện khuyến mãi của Staff"
     )
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     @PostMapping("/addNew")
     public ResponseEntity<ResponseBase<ArticleDto>> addNewArticleNew(@Valid @RequestBody AddNewArticleRequest request) {
         request.setType(ArticleType.NEWS);
@@ -59,6 +61,7 @@ public class ArticleController {
         summary = "Chỉnh sửa Article ",
         description = "- Chỉnh sửa Article"
     )
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     @PutMapping("/update")
     public ResponseEntity<ResponseBase<ArticleDto>> updateArticle( @RequestBody UpdateArticleRequest request) {
         return ResponseEntity.ok(new ResponseBase<>(articleService.updateArticle(request)));
@@ -67,6 +70,7 @@ public class ArticleController {
         summary = "Chỉnh sửa trạng thái của Article ",
         description = "- Chỉnh sửa trạng thái của Article"
     )
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     @PutMapping("/changeStatus")
     public ResponseEntity<ResponseBase<ArticleDto>> changeStatusArticle(@Valid @ParameterObject ChangeArticleStatusRequest request) {
             return ResponseEntity.ok(new ResponseBase<>(articleService.changeStatusArticle(request)));
@@ -175,6 +179,7 @@ public ResponseEntity<ResponseBase<ArticleDto>> getDetailByTitle(@PathVariable S
         summary = "Add Category",
         description = "- Add article category for admin"
     )
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/category/add")
     public ResponseEntity<ResponseBase<CategoryDto>> addCategory(@RequestBody JsonNode request) {
         String name = extractCategoryName(request);

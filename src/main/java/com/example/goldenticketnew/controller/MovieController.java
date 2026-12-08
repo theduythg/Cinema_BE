@@ -1,5 +1,6 @@
 package com.example.goldenticketnew.controller;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.example.goldenticketnew.dtos.MovieDto;
 import com.example.goldenticketnew.dtos.MovieRatingDto;
 import com.example.goldenticketnew.model.MovieRating;
@@ -50,15 +51,18 @@ public class MovieController {
         return ResponseEntity.ok(new ResponseBase<>(movieService.findAllShowingMoviesByName(name)));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/update")
     public ResponseEntity<ResponseBase<MovieDto>> updateMovie(@Valid @RequestBody UpdateMovieRequest request){
         return ResponseEntity.ok(new ResponseBase<>(movieService.updateMovie(request)));
     }
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/addNew")
     public ResponseEntity<ResponseBase<MovieDto>> addNewMovie(@Valid @RequestBody AddNewMovieRequest request){
         return ResponseEntity.ok(new ResponseBase<>(movieService.addNewMovie(request)));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{movieId}")
     public ApiResponse deleteMovie(@Valid @PathVariable Integer movieId) {
         if(movieService.deleteMovieById(movieId))

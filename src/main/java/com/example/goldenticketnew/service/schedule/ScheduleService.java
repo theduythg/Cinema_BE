@@ -1,6 +1,7 @@
 package com.example.goldenticketnew.service.schedule;
 
 import com.example.goldenticketnew.dtos.ScheduleDto;
+import com.example.goldenticketnew.dtos.ShowtimeDto;
 import com.example.goldenticketnew.enums.ResponseCode;
 import com.example.goldenticketnew.exception.InternalException;
 import com.example.goldenticketnew.model.Branch;
@@ -17,9 +18,12 @@ import com.example.goldenticketnew.repository.IRoomRepository;
 import com.example.goldenticketnew.repository.IScheduleRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -48,10 +52,11 @@ public class ScheduleService implements IScheduleService {
 
     @Override
     public List<ScheduleDto> getSchedules(GetAllScheduleRequest request) {
-        return scheduleRepository.findAll(request.getSpecification())
-            .stream().map(schedule -> new ScheduleDto(schedule))
-            .collect(Collectors.toList());
+        // API cũ trả danh sách giới hạn. Bảng quản trị dùng API phân trang getAll.
+        return scheduleRepository.findAll(request.getSpecification(), PageRequest.of(0, 500,
+                Sort.by("startDate", "startTime", "id"))).map(ScheduleDto::new).getContent();
     }
+
     @Override
     public List<ScheduleDto> getSchedulesChatBox(GetAllScheduleChatBoxRequest request) {
         return scheduleRepository.findAll(request.getSpecification())
@@ -63,6 +68,18 @@ public class ScheduleService implements IScheduleService {
     public PageResponse<ScheduleDto> getAllSchedule(GetAllScheduleRequest request) {
         Page<Schedule> schedulePage = scheduleRepository.findAll(request.getSpecification(), request.getPageable());
         return new PageResponse<>(schedulePage.map(ScheduleDto::new));
+    }
+
+    @Override
+    public List<ShowtimeDto> getShowtimes(LocalDate date, Integer movieId, Integer branchId) {
+        LocalDateTime now = LocalDateTime.now();
+        return scheduleRepository.findShowtimes(date, now.toLocalDate(), now.toLocalTime(), movieId, branchId);
+    }
+
+    @Override
+    public List<LocalDate> getShowtimeDates(Integer movieId) {
+        LocalDateTime now = LocalDateTime.now();
+        return scheduleRepository.findUpcomingDates(movieId, now.toLocalDate(), now.toLocalTime());
     }
 
     @Override

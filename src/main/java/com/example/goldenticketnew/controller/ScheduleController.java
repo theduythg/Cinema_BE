@@ -1,6 +1,8 @@
 package com.example.goldenticketnew.controller;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.example.goldenticketnew.dtos.ScheduleDto;
+import com.example.goldenticketnew.dtos.ShowtimeDto;
 import com.example.goldenticketnew.enums.ResponseCode;
 import com.example.goldenticketnew.exception.InternalException;
 import com.example.goldenticketnew.payload.response.PageResponse;
@@ -17,6 +19,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springdoc.api.annotations.ParameterObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -36,6 +39,7 @@ public class ScheduleController {
         summary = "Thêm mới lịch chiếu ",
         description = "- Thêm mới lịch chiếu phim"
     )
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/add")
     public ResponseEntity<ResponseBase<ScheduleDto>> addNewSchedule(@Valid @ParameterObject AddNewScheduleRequest request) {
        List<String> listStartTime = scheduleService.getStartTimes(request.getMovieId(), request.getBranchId(), LocalDate.parse(request.getStartDate()));
@@ -78,6 +82,19 @@ public class ScheduleController {
         request.setPageable(pageable);
         request.setOnlyUpcoming(!isAdmin(currentUser));
         return new ResponseEntity<>(new ResponseBase<>(scheduleService.getAllSchedule(request)), HttpStatus.OK);
+    }
+
+    @GetMapping("/showtimes")
+    public ResponseBase<List<ShowtimeDto>> getShowtimes(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) Integer movieId,
+            @RequestParam(required = false) Integer branchId) {
+        return new ResponseBase<>(scheduleService.getShowtimes(startDate, movieId, branchId));
+    }
+
+    @GetMapping("/dates")
+    public ResponseBase<List<LocalDate>> getShowtimeDates(@RequestParam Integer movieId) {
+        return new ResponseBase<>(scheduleService.getShowtimeDates(movieId));
     }
 
     @GetMapping("/{id}")

@@ -22,6 +22,7 @@ public class MovieDto {
     private int duration;
     private String trailerURL;
     private String language;
+    private Integer isShowing;
     private String rated;
     private Double avgRating;
     private Long totalVotes;
@@ -40,6 +41,7 @@ public class MovieDto {
         this.duration = movie.getDuration();
         this.trailerURL = movie.getTrailerURL();
         this.language = movie.getLanguage();
+        this.isShowing = movie.getIsShowing();
         this.rated = movie.getRated();
         this.avgRating = 0.0;
         this.totalVotes = 0L;
