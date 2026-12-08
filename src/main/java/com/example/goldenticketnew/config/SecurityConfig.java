@@ -80,7 +80,10 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
                 "/v3/api-docs/**",
                 "/api-docs/**",
                 "/swagger-resources/**",
-                "/api/auth/**"
+                "/api/auth/signin", "/api/auth/signup",
+                // Handshake SockJS không mang được header Authorization từ trình duyệt -> mở ở tầng HTTP,
+                // JWT được kiểm tra ở frame STOMP CONNECT (WebSocketConfig.configureClientInboundChannel)
+                "/ws-cinema/**"
             ).permitAll()
             .antMatchers("/api/user/checkUsernameAvailability", "/api/user/checkEmailAvailability")
             .permitAll()
@@ -94,8 +97,6 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
                 "/api/movies/**", "/api/schedule/**", "/api/rooms/**", "/api/seats/**", "/api/branches/**",
                 "/api/user/**"
             )
-            .permitAll()
-            .antMatchers(HttpMethod.GET, "/api/bills/check-ticket")
             .permitAll()
             // /api/tickets/** và mọi method khác (POST/PUT/DELETE) trên các resource ở trên
             // (bao gồm /api/bills/**, /api/user/**...) bắt buộc phải authenticated - các endpoint

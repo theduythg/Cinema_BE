@@ -19,8 +19,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
+import java.time.YearMonth;
+
+import com.example.goldenticketnew.payload.dashboard.ReportMonth;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -111,8 +112,7 @@ public class UserService implements IUserService {
 
     @Override
     public List<UserDto> getUserReport(String dateTime) {
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-        LocalDate dateTimeMY = LocalDate.parse(dateTime, formatter);
+        YearMonth dateTimeMY = ReportMonth.parse(dateTime);
         List<User> users = userRepository.findAll();
         List<UserDto> userDtos = users.stream().map(UserDto::new).collect(Collectors.toList());
         for(UserDto userDto : userDtos){

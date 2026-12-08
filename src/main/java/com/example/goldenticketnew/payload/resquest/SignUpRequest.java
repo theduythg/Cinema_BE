@@ -13,15 +13,15 @@ import javax.validation.constraints.Size;
 @NoArgsConstructor
 public class SignUpRequest {
     @NotBlank(message = "Họ và tên không được để trống")
-    @Size(min = 2, max = 50, message = "Họ và tên phải từ 2 đến 50 ký tự")
+    @Size(min = 2, max = 40, message = "Họ và tên phải từ 2 đến 40 ký tự")
     private String name;
 
     @NotBlank(message = "Tên tài khoản không được để trống")
-    @Size(min = 3, max = 30, message = "Tên tài khoản phải từ 3 đến 30 ký tự")
+    @Size(min = 3, max = 15, message = "Tên tài khoản phải từ 3 đến 15 ký tự")
     private String username;
 
     @NotBlank(message = "Email không được để trống")
-    @Size(max = 50, message = "Email không được vượt quá 50 ký tự")
+    @Size(max = 40, message = "Email không được vượt quá 40 ký tự")
     @Email(message = "Email không đúng định dạng")
     private String email;
 

@@ -17,6 +17,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import javax.validation.Valid;
+import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.Size;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -53,6 +55,9 @@ public class AuthController {
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/registerStaff")
     public ResponseEntity<?> registerStaff(@Valid @RequestBody SignUpRequest signUpRequest) {
+        if (signUpRequest.getPassword().length() < 12) {
+            return ResponseEntity.badRequest().body(new ApiResponse(false, "Mật khẩu nhân viên cần ít nhất 12 ký tự."));
+        }
         if (userService.existsByUsername(signUpRequest.getUsername())) {
             return new ResponseEntity<ApiResponse>(
                 new ApiResponse(false, "Tên tài khoản nhân viên này đã tồn tại!"),
@@ -68,9 +73,22 @@ public class AuthController {
     }
 
     @PutMapping("/changePassword")
-    public ResponseEntity<?> changePassword(@CurrentUser UserPrincipal currentUser, @Valid @RequestParam String newPassword, @Valid @RequestParam String oldPassword) {
-        if (authService.changePassword(currentUser, newPassword, oldPassword))
+    public ResponseEntity<?> changePassword(@CurrentUser UserPrincipal currentUser,
+                                            @Valid @RequestBody ChangePassword request) {
+        if (authService.changePassword(currentUser, request.newPassword(), request.oldPassword()))
             return new ResponseEntity<ApiResponse>(new ApiResponse(true, "Success! New password can be use right now!"), HttpStatus.OK);
         return new ResponseEntity<ApiResponse>(new ApiResponse(false, "Fail to change password!"), HttpStatus.INTERNAL_SERVER_ERROR);
     }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PutMapping("/staff/{id}/password")
+    public ApiResponse resetStaffPassword(@PathVariable long id, @Valid @RequestBody StaffPassword request) {
+        authService.resetStaffPassword(id, request.password());
+        return new ApiResponse(true, "Đã đặt lại mật khẩu nhân viên.");
+    }
+
+    public record ChangePassword(@NotBlank @Size(max = 50) String oldPassword,
+                                 @NotBlank @Size(min = 6, max = 50) String newPassword) {}
+
+    public record StaffPassword(@NotBlank @Size(min = 12, max = 50) String password) {}
 }

@@ -13,12 +13,14 @@ import com.example.goldenticketnew.repository.UserRepository;
 import com.example.goldenticketnew.security.JwtTokenProvider;
 import com.example.goldenticketnew.security.UserPrincipal;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
@@ -49,6 +51,11 @@ public class AuthService implements IAuthService {
                 )
             );
 
+            // Vô hiệu mật khẩu chung từng được cấp từ giao diện cũ.
+            if ("123456".equals(loginRequest.getPassword()) && authentication.getAuthorities().stream()
+                    .anyMatch(authority -> authority.getAuthority().equals("ROLE_STAFF"))) {
+                throw new InternalException(ResponseCode.LOGIN_FAIL);
+            }
             SecurityContextHolder.getContext().setAuthentication(authentication);
 
             return tokenProvider.generateToken(authentication); //jwt
@@ -82,6 +89,9 @@ public class AuthService implements IAuthService {
     @Override
     public Boolean changePassword(UserPrincipal currentUser, String newPassword, String oldPassword) {
         User user = userRepository.findById(currentUser.getId()).orElseThrow(() -> new InternalException(ResponseCode.FAILED));
+        if (newPassword.length() < 12 && user.getRoles().stream().anyMatch(role -> role.getName() == RoleName.ROLE_STAFF)) {
+            throw new AppException("Mật khẩu nhân viên cần ít nhất 12 ký tự.");
+        }
         Authentication authentication = authenticationManager.authenticate(
             new UsernamePasswordAuthenticationToken(
                 user.getUsername(),
@@ -100,6 +110,19 @@ public class AuthService implements IAuthService {
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
         return true;
+    }
+
+    @Override
+    public void resetStaffPassword(long staffId, String password) {
+        User user = userRepository.findById(staffId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy nhân viên."));
+        boolean isStaff = user.getRoles().stream().anyMatch(role -> role.getName() == RoleName.ROLE_STAFF);
+        boolean isAdmin = user.getRoles().stream().anyMatch(role -> role.getName() == RoleName.ROLE_ADMIN);
+        if (!isStaff || isAdmin) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chỉ đặt lại mật khẩu cho tài khoản nhân viên.");
+        }
+        user.setPassword(passwordEncoder.encode(password));
+        userRepository.save(user);
     }
 
 

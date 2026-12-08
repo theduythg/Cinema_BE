@@ -10,6 +10,7 @@ import java.net.URI;
 
 @Service
 public interface IAuthService {
+    void resetStaffPassword(long staffId, String password);
     String authenticateUser(LoginRequest loginRequest);
     URI registerUser(SignUpRequest signUpRequest, RoleName roleName);
 

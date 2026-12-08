@@ -128,7 +128,7 @@ request.setPageable(pageable);
     )
     @GetMapping("/dashBoard")
     @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
-    public ResponseEntity<ResponseBase<List<UserDto>>> getUserReport(@Parameter String dateTime) {
+    public ResponseEntity<ResponseBase<List<UserDto>>> getUserReport(@RequestParam(name = "dateTime", required = false) String dateTime) {
         return ResponseEntity.ok(new ResponseBase<>(userService.getUserReport(dateTime)));
     }
 

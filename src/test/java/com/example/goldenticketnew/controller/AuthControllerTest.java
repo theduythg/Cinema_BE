@@ -176,6 +176,7 @@ public class AuthControllerTest {
     @WithMockUser(roles = "ADMIN")
     void registerStaff_whenValidInput_shouldReturn201Created() throws Exception {
         // Given
+        validRequest.setPassword("Cinema-Test-Staff-0831");
         given(userService.existsByUsername(validRequest.getUsername())).willReturn(false);
         given(userService.existsByEmail(validRequest.getEmail())).willReturn(false);
         given(authService.registerUser(any(SignUpRequest.class), any())).willReturn(URI.create("http://localhost/api/users/johndoe"));
@@ -186,6 +187,17 @@ public class AuthControllerTest {
                         .content(objectMapper.writeValueAsString(validRequest)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void registerStaff_rejectsLegacyDefaultPassword() throws Exception {
+        validRequest.setPassword("123456");
+        mockMvc.perform(post("/api/auth/registerStaff")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validRequest)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
     }
 
     @Test
